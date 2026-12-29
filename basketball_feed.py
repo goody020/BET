@@ -1,26 +1,16 @@
-"""Basketball schedule adapter (staging only; not wired into the live board).
+"""SportAPI basketball schedule adapter; called in a server-side batch.
 
-API-Sports API-Basketball, not the separate API-NBA product. A key must be
-provided via BASKETBALL_API_KEY. No predictions, odds, settlement, DB writes,
-or HTTP endpoint are performed here. Calls are intended for a scheduled
-server-side batch, never one call per site visitor.
+BASKETBALL_API_KEY contains a SportAPI key, never sent to the browser. This
+adapter does not generate picks, odds or results. Verify account licensing and
+live provider coverage before using its data commercially.
 """
 import os
 from datetime import datetime, timedelta, timezone
 import requests
 
-BASE_URL = 'https://v1.basketball.api-sports.io'
-# League IDs should be verified against /leagues for the account before launch.
-# Name and country must match as well; ambiguous or unknown competitions are omitted.
-ALLOWED_LEAGUES = {
-    ('nba', 'usa'): 'NBA',
-    ('wnba', 'usa'): 'WNBA',
-    ('euroleague', 'world'): 'EuroLeague',
-    ('euroleague', 'europe'): 'EuroLeague',
-    ('eurocup', 'world'): 'EuroCup',
-    ('eurocup', 'europe'): 'EuroCup',
-    ('acb', 'spain'): 'Spain ACB',
-}
+BASE_URL = 'https://sportapi.ai/api/basketball'
+ALLOWED_LEAGUES = {'nba':'NBA', 'wnba':'WNBA', 'euroleague':'EuroLeague',
+                   'eurocup':'EuroCup', 'nbl':'Australian NBL'}
 
 class BasketballFeedError(Exception):
     pass
@@ -38,19 +28,12 @@ def normalize_game(item):
     if not isinstance(item, dict):
         return None
     league = item.get('league') or {}
-    country = item.get('country') or {}
-    teams = item.get('teams') or {}
-    status = item.get('status') or {}
-    if not all(isinstance(x, dict) for x in (league, country, teams, status)):
+    home, away = item.get('home') or {}, item.get('away') or {}
+    if not all(isinstance(x, dict) for x in (league, home, away)):
         return None
-    name = str(league.get('name') or '').strip().casefold()
-    nation = str(country.get('name') or '').strip().casefold()
-    league_label = ALLOWED_LEAGUES.get((name, nation))
-    kickoff = parse_time(item.get('date'))
-    home, away = teams.get('home') or {}, teams.get('away') or {}
-    if not isinstance(home, dict) or not isinstance(away, dict):
-        return None
-    if not league_label or not kickoff or str(status.get('short') or '').upper() != 'NS':
+    league_label = ALLOWED_LEAGUES.get(str(league.get('slug') or '').strip().casefold())
+    kickoff = parse_time(item.get('start'))
+    if not league_label or not kickoff or str(item.get('status') or '').upper() != 'NS' or item.get('live') is True:
         return None
     if not item.get('id') or not home.get('id') or not away.get('id'):
         return None
@@ -64,12 +47,7 @@ def normalize_game(item):
             'start_utc': kickoff.isoformat(), 'status': 'scheduled'}
 
 def fetch_upcoming(now=None, hours=48, key=None, session=None):
-    """Fetch an all-or-nothing 48h slate, returning only verified scheduled games.
-
-    Raises on missing key, provider errors, malformed responses, or partial fetch;
-    caller must keep any previous good cache and isolate errors from football.
-    Provider's names/coverage and commercial rights must be verified at launch.
-    """
+    """Return a complete 48-hour slate or raise; never return partial pages."""
     now = now or datetime.now(timezone.utc)
     if now.utcoffset() is None:
         raise ValueError('now must have a timezone')
@@ -86,15 +64,16 @@ def fetch_upcoming(now=None, hours=48, key=None, session=None):
     for offset in range(days):
         day = (now.date() + timedelta(days=offset)).isoformat()
         try:
-            response = session.get(BASE_URL + '/games', params={'date': day, 'timezone': 'UTC'},
-                                   headers={'x-apisports-key': key}, timeout=12)
+            response = session.get(BASE_URL + '/games/date/' + day,
+                                   params={'tz':'UTC', 'league':','.join(ALLOWED_LEAGUES)},
+                                   headers={'X-Api-Key':key}, timeout=12)
             response.raise_for_status()
             body = response.json()
         except (requests.RequestException, ValueError) as exc:
             raise BasketballFeedError('Basketball provider request failed') from exc
-        if not isinstance(body, dict) or body.get('errors') or not isinstance(body.get('response'), list):
+        if not isinstance(body, dict) or body.get('success') is not True or not isinstance(body.get('data'), list):
             raise BasketballFeedError('Basketball provider returned an error or invalid response')
-        for item in body['response']:
+        for item in body['data']:
             game = normalize_game(item)
             if game and now < parse_time(game['start_utc']) <= end:
                 games[game['id']] = game

@@ -32,13 +32,14 @@ def enabled():
     return os.getenv('BASKETBALL_PUBLIC_BETA_ENABLED','true').strip().lower() in ('1','true','yes','on')
 
 def fresh_schedule(db,now):
-    row=db.query(RatingsCache).filter_by(cache_key='basketball:schedule:v1').first()
-    if not row:return []
-    try:
-        payload=json.loads(row.teams_json);updated=parse_time(payload.get('updated_at'));games=payload.get('games')
-        if not updated or updated>now+timedelta(minutes=5) or now-updated>timedelta(hours=8) or not isinstance(games,list):return []
-        return [g for g in games if isinstance(g,dict) and g.get('league')=='NBA' and g.get('status')=='scheduled']
-    except (TypeError,ValueError,AttributeError):return []
+    # Publish only fixtures on the currently pinned public board, never the
+    # rotating feed behind it; otherwise records could include unseen picks.
+    from basketball_board import read_board
+    board=read_board(db)
+    if not board:return []
+    checked=parse_time(board.get('checked_at'));games=board.get('games')
+    if not checked or checked>now+timedelta(minutes=5) or now-checked>timedelta(hours=8) or not isinstance(games,list):return []
+    return [g for g in games if isinstance(g,dict) and g.get('league')=='NBA' and g.get('status')=='scheduled' and parse_time(g.get('start_utc')) and parse_time(g.get('start_utc'))>now]
 
 def same_fixture(game, row):
     start=parse_time(game.get('start_utc'))
@@ -78,11 +79,12 @@ def attach_picks(db,games,now):
     for game in games:
         if not isinstance(game,dict):continue
         item=byid.get(str(game.get('id')))
-        if not item or not same_fixture(game,item) or item.published_at_utc>=item.kickoff_utc or item.kickoff_utc<=naive_utc(now):continue
+        if not item or not same_fixture(game,item) or item.published_at_utc>=item.kickoff_utc:continue
         if item.selection not in ('home','away'):continue
         selected=item.home if item.selection=='home' else item.away
         game['pick']={'label':selected+' to win','market':'Game winner including overtime',
-                      'note':'Experimental NBA model using recent team results. No odds shown.'}
+                      'note':'Experimental NBA model using recent team results. No odds shown.',
+                      'closed':item.kickoff_utc<=naive_utc(now) or game.get('status')!='scheduled'}
     return games
 
 def public_record(db):

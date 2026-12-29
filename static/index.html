@@ -936,8 +936,8 @@ tr:last-child td{border-bottom:none}
     <!-- BASKETBALL: experimental picks with public receipts -->
     <section id="panel-basketball" class="tabpanel hidden" role="tabpanel">
       <div class="app-head"><span class="sec-num">BASKETBALL</span><h2>Basketball</h2>
-        <span class="spacer"></span><button class="btn btn-soft btn-sm" type="button" id="basketballRefresh">Refresh</button></div>
-      <div class="board-tabs"><span class="board-label">Basketball board</span><span class="board-note">Picks first · times in your device's timezone</span></div>
+        <span class="spacer"></span><button class="btn btn-soft btn-sm" type="button" id="basketballRefresh">Check updates</button></div>
+      <div class="board-tabs"><span class="board-label">Basketball board</span><span class="board-note">Fixed list · status checked roughly every 2 hours · times in your timezone</span></div>
       <div class="feed-note feed-live" style="display:block;margin-bottom:18px">EXPERIMENTAL NBA WINNER PICKS · OTHER LEAGUES ARE FIXTURE-ONLY · NO ODDS OR GUARANTEES</div>
       <div id="basketballStatus" class="board-note" role="status">Loading basketball fixtures…</div>
       <div id="basketballGames" class="picks-grid" style="margin-top:16px"></div>
@@ -1258,14 +1258,23 @@ async function loadBasketball() {
       return;
     }
     var games = Array.isArray(data.games) ? data.games.slice() : [];
-    games.sort(function(a,b) { return Number(!!b.pick) - Number(!!a.pick); });
     if (!games.length) { status.textContent = "No upcoming games found in the selected leagues. Check back after the next update."; return; }
-    status.textContent = games.length + " upcoming " + (games.length === 1 ? "game" : "games") + " · updated " + new Date(data.updated_at).toLocaleString();
+    var checked = data.updated_at ? new Date(data.updated_at) : null;
+    var checkedText = checked && !isNaN(checked.getTime()) ? checked.toLocaleString() : "unknown";
+    status.textContent = data.all_complete ? "All games finished or postponed · waiting for the next list." :
+      games.length + " games · this list stays until the games finish · last checked " + checkedText;
+    if (data.stale) status.textContent += " · STATUS UPDATES DELAYED";
     grid.innerHTML = games.map(function (g) {
       var when = new Date(g.start_utc);
       var dateText = isNaN(when.getTime()) ? "Time unavailable" : when.toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
-      var call = g.pick && g.pick.label ? '<div class="pick-call"><span class="mk">EXPERIMENTAL PICK · WINNER INCLUDING OVERTIME</span><span class="pk">' + escapeHTML(g.pick.label) + '</span></div><div class="board-note">Based on recent team results · no odds shown</div>' : '<div class="board-note">Fixture only · no pick available</div>';
-      return '<article class="pick"><div class="pick-meta"><span class="pick-league">' + escapeHTML(g.league || "Basketball") + '</span><span class="pick-kick">' + escapeHTML(dateText) + '</span></div><h3 class="pick-teams">' + escapeHTML(g.home || "Home") + ' <span class="vs">vs</span> ' + escapeHTML(g.away || "Away") + '</h3>' + call + '</article>';
+      var names = {scheduled:"Scheduled", live:"Live", finished:"Finished", postponed:"Postponed", cancelled:"Cancelled"};
+      var state = names[g.status] || "Status updating";
+      if (g.status === "scheduled" && !isNaN(when.getTime()) && when.getTime() <= Date.now()) state = "Status updating · betting closed";
+      if (data.stale && g.status !== "finished" && g.status !== "postponed" && g.status !== "cancelled") state = "Last known: " + state + " · updates delayed";
+      var score = Number.isInteger(g.home_score) && Number.isInteger(g.away_score) ? " · " + g.home_score + "–" + g.away_score : "";
+      var closed = !g.pick || g.pick.closed || data.stale || g.status !== "scheduled" || (!isNaN(when.getTime()) && when.getTime() <= Date.now());
+      var call = g.pick && g.pick.label ? '<div class="pick-call"><span class="mk">' + (closed ? 'PRE-GAME PICK · CLOSED OR STATUS UNCONFIRMED' : 'EXPERIMENTAL PICK') + ' · WINNER INCLUDING OVERTIME</span><span class="pk">' + escapeHTML(g.pick.label) + '</span></div><div class="board-note">Based on recent team results · no odds shown</div>' : '<div class="board-note">Fixture only · no pick available</div>';
+      return '<article class="pick"><div class="pick-meta"><span class="pick-league">' + escapeHTML(g.league || "Basketball") + '</span><span class="pick-kick">' + escapeHTML(dateText) + '</span></div><h3 class="pick-teams">' + escapeHTML(g.home || "Home") + ' <span class="vs">vs</span> ' + escapeHTML(g.away || "Away") + '</h3><div class="board-note" style="margin-bottom:12px">' + escapeHTML(state + score) + '</div>' + call + '</article>';
     }).join("");
   } catch (e) {
     if (requestId !== basketballRequest) return;

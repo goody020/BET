@@ -76,7 +76,8 @@ def schedule_from_cache(db, now=None):
 @router.get('/schedule')
 def basketball_schedule(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        result=schedule_from_cache(db)
+        from basketball_board import board_response
+        result=board_response(db)
     except Exception:
         return {'status':'unavailable', 'updated_at':None, 'games':[], 'record':None}
     if result.get('status')=='ok':

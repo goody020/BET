@@ -985,10 +985,12 @@ tr:last-child td{border-bottom:none}
           <button id="adminSettleBtn" class="btn btn-gold btn-sm" type="button">Force Settle</button>
           <button id="adminRunAllBtn" class="btn btn-gold btn-sm" type="button">Run All</button>
           <button id="adminSyncOddsBtn" class="btn btn-gold btn-sm" type="button">Sync Odds</button>
+          <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
           <button id="adminLoadPaymentsBtn" class="btn btn-soft btn-sm" type="button">Payments</button>
         </div>
         <div id="adminStatus" class="muted" style="margin-bottom:20px;font-size:14px"></div>
+        <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
         <div id="adminPayments"></div>
       </div>
@@ -1879,6 +1881,19 @@ async function loadPerformance() {
 }
 
 /* ---------- ADMIN ---------- */
+$("adminBasketballTestBtn").addEventListener("click", async function () {
+  var el = $("adminBasketballTest");
+  el.textContent = "Loading private basketball test…";
+  try {
+    var data = await apiFetch("/admin/basketball-shadow/summary", {method:"GET"});
+    if (data.status === "not_ready") { el.textContent = "Basketball test is waiting for its first background run."; return; }
+    var rate = data.win_rate == null ? "Not enough results yet" : (data.win_rate * 100).toFixed(1) + "% winners";
+    el.innerHTML = '<div class="empty" style="padding:20px"><b>🏀 Private NBA test</b>' +
+      escapeHTML(data.won) + ' wins · ' + escapeHTML(data.lost) + ' losses · ' + escapeHTML(data.pending) + ' pending<br>' +
+      escapeHTML(rate) + (data.review ? ' · ' + escapeHTML(data.review) + ' older pending need review' : '') + '<br><span class="muted">Experimental winner picks only. Not public. No odds or profit claim.</span></div>';
+  } catch (err) { el.textContent = "Basketball test unavailable: " + err.message; }
+});
+
 $("adminSyncBtn").addEventListener("click", async function () {
   try {
     var res = await apiFetch("/admin/automation/sync", { method: "POST" });

@@ -10,6 +10,7 @@ from flutterwave import router as flutterwave_router
 from picks import router as picks_router
 from performance import router as performance_router
 from admin import router as admin_router
+from basketball_shadow import router as basketball_shadow_router
 
 import sports_models
 
@@ -22,6 +23,7 @@ api_app.include_router(performance_router)
 api_app.include_router(admin_router)
 api_app.include_router(history_router)
 api_app.include_router(basketball_router)
+api_app.include_router(basketball_shadow_router)
 Base.metadata.create_all(bind=engine)
 
 

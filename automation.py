@@ -217,6 +217,13 @@ def start_scheduler():
                       run_date=datetime.now(timezone.utc) + timedelta(seconds=100),
                       id="basketball_boot", replace_existing=True)
 
+    # Research-only NBA snapshots and settlement; isolated from football.
+    from basketball_shadow import run_shadow
+    scheduler.add_job(run_shadow, "interval", hours=6,
+                      next_run_time=datetime.now(timezone.utc) + timedelta(seconds=180),
+                      id="basketball_shadow", replace_existing=True,
+                      max_instances=1, coalesce=True)
+
     scheduler.start()
 
     print(

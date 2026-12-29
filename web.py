@@ -11,6 +11,7 @@ from picks import router as picks_router
 from performance import router as performance_router
 from admin import router as admin_router
 from basketball_shadow import router as basketball_shadow_router
+from basketball_multileague import router as basketball_league_router
 from basketball_reference_capture import router as basketball_prices_router
 
 import sports_models
@@ -25,6 +26,7 @@ api_app.include_router(admin_router)
 api_app.include_router(history_router)
 api_app.include_router(basketball_router)
 api_app.include_router(basketball_shadow_router)
+api_app.include_router(basketball_league_router)
 api_app.include_router(basketball_prices_router)
 Base.metadata.create_all(bind=engine)
 

@@ -987,12 +987,14 @@ tr:last-child td{border-bottom:none}
           <button id="adminRunAllBtn" class="btn btn-gold btn-sm" type="button">Run All</button>
           <button id="adminSyncOddsBtn" class="btn btn-gold btn-sm" type="button">Sync Odds</button>
           <button id="adminBasketballPricesBtn" class="btn btn-soft btn-sm" type="button">Basketball Price Research</button>
+          <button id="adminOtherLeaguesBtn" class="btn btn-soft btn-sm" type="button">Other Leagues Test</button>
           <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
           <button id="adminLoadPaymentsBtn" class="btn btn-soft btn-sm" type="button">Payments</button>
         </div>
         <div id="adminStatus" class="muted" style="margin-bottom:20px;font-size:14px"></div>
         <div id="adminBasketballPrices" style="margin-bottom:24px"></div>
+        <div id="adminOtherLeagues" style="margin-bottom:24px"></div>
         <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
         <div id="adminPayments"></div>
@@ -1916,6 +1918,19 @@ $("adminBasketballPricesBtn").addEventListener("click", async function () {
   } catch (err) { el.textContent = "Price research unavailable: " + err.message; }
 });
 
+$("adminOtherLeaguesBtn").addEventListener("click", async function () {
+  var el = $("adminOtherLeagues");
+  el.textContent = "Loading private league tests…";
+  try {
+    var data = await apiFetch("/admin/basketball-league-test/summary", {method:"GET"});
+    if (data.status !== "ok") { el.textContent = "League tests are waiting for their first background run."; return; }
+    var rows = Array.isArray(data.leagues) ? data.leagues : [];
+    el.innerHTML = '<div class="empty" style="padding:20px"><b>🏀 Other leagues · private test</b>' + rows.map(function (r) {
+      return '<div>' + escapeHTML(r.league) + ': ' + escapeHTML(r.won) + ' wins · ' + escapeHTML(r.lost) + ' losses · ' + escapeHTML(r.pending) + ' pending</div>';
+    }).join("") + '<span class="muted">Experimental winner picks only. Not public. No odds or profit claim.</span></div>';
+  } catch (err) { el.textContent = "League tests unavailable: " + err.message; }
+});
+
 $("adminBasketballTestBtn").addEventListener("click", async function () {
   var el = $("adminBasketballTest");
   el.textContent = "Loading private basketball test…";
@@ -1925,7 +1940,7 @@ $("adminBasketballTestBtn").addEventListener("click", async function () {
     var rate = data.win_rate == null ? "Not enough results yet" : (data.win_rate * 100).toFixed(1) + "% winners";
     el.innerHTML = '<div class="empty" style="padding:20px"><b>🏀 Private NBA test</b>' +
       escapeHTML(data.won) + ' wins · ' + escapeHTML(data.lost) + ' losses · ' + escapeHTML(data.pending) + ' pending<br>' +
-      escapeHTML(rate) + (data.review ? ' · ' + escapeHTML(data.review) + ' older pending need review' : '') + '<br><span class="muted">Experimental winner picks only. Not public. No odds or profit claim.</span></div>';
+      escapeHTML(rate) + (data.review ? ' · ' + escapeHTML(data.review) + ' older pending need review' : '') + '<br><span class="muted">Experimental winner test. Some NBA picks may also be on the beta board. No odds or profit claim.</span></div>';
   } catch (err) { el.textContent = "Basketball test unavailable: " + err.message; }
 });
 

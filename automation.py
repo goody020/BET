@@ -231,6 +231,13 @@ def start_scheduler():
                       id="basketball_reference_odds", replace_existing=True,
                       max_instances=1, coalesce=True)
 
+    # Other basketball leagues: private test only, separate tables and errors.
+    from basketball_multileague import run_league_test
+    scheduler.add_job(run_league_test, "interval", hours=6,
+                      next_run_time=datetime.now(timezone.utc) + timedelta(seconds=240),
+                      id="basketball_league_research", replace_existing=True,
+                      max_instances=1, coalesce=True)
+
     scheduler.start()
 
     print(

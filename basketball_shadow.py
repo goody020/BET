@@ -1,4 +1,4 @@
-"""NBA-only prospective shadow experiment. Never adds picks to the public board.
+"""NBA-only prospective research and experimental beta publishing.
 
 No bets, betting prices or edge claims. Each prediction is immutable after its
 first save. Only clearly matching finished games are settled. Postponements and
@@ -176,12 +176,17 @@ def run_shadow():
     if not key or not _lock.acquire(blocking=False): return
     db=None
     try:
+        from basketball_published import publish_ready
         ensure_schema()
         db=SessionLocal();now=utcnow()
         settled=settle_pending(db,key,now)
+        # Publish already frozen, still-upcoming selections even if history is
+        # temporarily unavailable. The receipt is committed before serving it.
+        published=publish_ready(db,utcnow())
         history=load_history(key)
         created=create_predictions(db,history,utcnow())
-        print('Basketball shadow: %d experimental NBA picks frozen; %d settled.'%(created,settled))
+        published+=publish_ready(db,utcnow())
+        print('Basketball beta: %d frozen, %d released, %d settled.'%(created,published,settled))
     except Exception as e:
         if db is not None: db.rollback()
         print('Basketball shadow error (%s); football unaffected.'%type(e).__name__)

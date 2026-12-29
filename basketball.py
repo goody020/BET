@@ -1,4 +1,4 @@
-"""Basketball fixtures, isolated from football; research-only, no betting picks."""
+"""Basketball schedule and experimental, recorded NBA beta picks."""
 import json
 import os
 import threading
@@ -76,6 +76,18 @@ def schedule_from_cache(db, now=None):
 @router.get('/schedule')
 def basketball_schedule(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return schedule_from_cache(db)
+        result=schedule_from_cache(db)
     except Exception:
-        return {'status':'unavailable', 'updated_at':None, 'games':[]}
+        return {'status':'unavailable', 'updated_at':None, 'games':[], 'record':None}
+    if result.get('status')=='ok':
+        try:
+            from basketball_published import attach_picks
+            attach_picks(db,result['games'],datetime.now(timezone.utc))
+        except Exception:
+            db.rollback()  # Missing beta tables must never block fixture display.
+    try:
+        from basketball_published import public_record
+        result['record']=public_record(db)
+    except Exception:
+        db.rollback();result['record']=None
+    return result

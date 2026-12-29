@@ -867,6 +867,7 @@ tr:last-child td{border-bottom:none}
         <svg style="width:16px;height:16px" aria-hidden="true"><use href="#i-bolt"/></svg>
         High-Odds <span class="cnt" data-cnt="high-odds">·</span>
       </button>
+      <button class="tab" data-tab="basketball" role="tab" type="button">🏀 Basketball</button>
       <button class="tab" data-tab="results" role="tab" type="button">
         <svg style="width:16px;height:16px" aria-hidden="true"><use href="#i-ledger"/></svg>
         Results
@@ -930,6 +931,16 @@ tr:last-child td{border-bottom:none}
         <span class="board-note">The high-odds record, itemized · only card-dealt longshots, in public</span>
       </div>
       <div id="highOddsWins" class="hits"></div>
+    </section>
+
+    <!-- BASKETBALL: fixture preview; no untested picks are published -->
+    <section id="panel-basketball" class="tabpanel hidden" role="tabpanel">
+      <div class="app-head"><span class="sec-num">BASKETBALL</span><h2>Basketball</h2>
+        <span class="spacer"></span><button class="btn btn-soft btn-sm" type="button" id="basketballRefresh">Refresh</button></div>
+      <div class="board-tabs"><span class="board-label">Upcoming games</span><span class="board-note">NBA &amp; selected leagues · times in your device's timezone</span></div>
+      <div class="feed-note feed-live" style="display:block;margin-bottom:18px">Basketball picks are in development. Fixtures are not betting recommendations.</div>
+      <div id="basketballStatus" class="board-note" role="status">Loading basketball fixtures…</div>
+      <div id="basketballGames" class="picks-grid" style="margin-top:16px"></div>
     </section>
 
     <!-- RESULTS -->
@@ -1187,6 +1198,7 @@ window.logout = logout;
 var TAB_ALIASES = {
   "bankers": "bankers", "picks": "bankers", "banker": "bankers",
   "high-odds": "high-odds", "highodds": "high-odds", "premium-cards": "high-odds",
+  "basketball": "basketball",
   "results": "results", "ledger": "results",
   "performance": "performance", "stats": "performance",
   "admin": "admin"
@@ -1206,13 +1218,14 @@ function selectTab(id, push) {
   document.querySelectorAll(".tabbar .tab").forEach(function (btn) {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === id);
   });
-  ["bankers", "high-odds", "results", "performance", "admin"].forEach(function (t) {
+  ["bankers", "high-odds", "basketball", "results", "performance", "admin"].forEach(function (t) {
     $("panel-" + t).classList.toggle("hidden", t !== id);
   });
 
   if (push !== false) {
     try { history.pushState(null, "", "#" + id); } catch (e) {}
   }
+  if (id === "basketball") loadBasketball();
   window.scrollTo(0, 0);
 }
 
@@ -1220,6 +1233,36 @@ window.addEventListener("hashchange", function () {
   var t = parseHashTab();
   if (isAuthed() && t) selectTab(t, false);
 });
+
+/* Basketball is a separate, cached fixture preview. No experimental bets are dealt. */
+var basketballRequest = 0;
+async function loadBasketball() {
+  var requestId = ++basketballRequest;
+  var status = $("basketballStatus"), grid = $("basketballGames");
+  status.textContent = "Loading basketball fixtures…";
+  try {
+    var data = await apiFetch("/basketball/schedule", {method:"GET"});
+    if (requestId !== basketballRequest) return;
+    grid.innerHTML = "";
+    if (!data || data.status !== "ok") {
+      var labels = {not_configured:"Basketball feed is not connected yet.", waiting:"Waiting for the first basketball update.", stale:"Basketball data is out of date; fixtures are hidden until the next update.", unavailable:"Basketball fixtures are temporarily unavailable."};
+      status.textContent = labels[data && data.status] || "Basketball fixtures are temporarily unavailable.";
+      return;
+    }
+    var games = Array.isArray(data.games) ? data.games : [];
+    if (!games.length) { status.textContent = "No upcoming games found in the selected leagues. Check back after the next update."; return; }
+    status.textContent = games.length + " upcoming " + (games.length === 1 ? "game" : "games") + " · updated " + new Date(data.updated_at).toLocaleString();
+    grid.innerHTML = games.map(function (g) {
+      var when = new Date(g.start_utc);
+      var dateText = isNaN(when.getTime()) ? "Time unavailable" : when.toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+      return '<article class="pick"><div class="pick-meta"><span class="pick-league">' + escapeHTML(g.league || "Basketball") + '</span><span class="pick-kick">' + escapeHTML(dateText) + '</span></div><h3 class="pick-teams">' + escapeHTML(g.home || "Home") + ' <span>vs</span> ' + escapeHTML(g.away || "Away") + '</h3><div class="board-note">Fixture preview · no pick published</div></article>';
+    }).join("");
+  } catch (e) {
+    if (requestId !== basketballRequest) return;
+    grid.innerHTML = ""; status.textContent = "Basketball fixtures are temporarily unavailable. Try again later.";
+  }
+}
+document.getElementById("basketballRefresh").addEventListener("click", loadBasketball);
 
 /* ---------- UI STATE ---------- */
 function updateUI() {

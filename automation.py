@@ -208,6 +208,15 @@ def start_scheduler():
         replace_existing=True,
     )
 
+    # Separate bounded basketball schedule batch; never affects football sync.
+    from basketball import sync_basketball
+    scheduler.add_job(sync_basketball, "interval", hours=6,
+                      id="basketball_schedule", replace_existing=True,
+                      max_instances=1, coalesce=True)
+    scheduler.add_job(sync_basketball, "date",
+                      run_date=datetime.now(timezone.utc) + timedelta(seconds=100),
+                      id="basketball_boot", replace_existing=True)
+
     scheduler.start()
 
     print(

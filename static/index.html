@@ -987,6 +987,7 @@ tr:last-child td{border-bottom:none}
           <button id="adminRunAllBtn" class="btn btn-gold btn-sm" type="button">Run All</button>
           <button id="adminSyncOddsBtn" class="btn btn-gold btn-sm" type="button">Sync Odds</button>
           <button id="adminBasketballPricesBtn" class="btn btn-soft btn-sm" type="button">Basketball Price Research</button>
+          <button id="adminOddsPapiBtn" class="btn btn-soft btn-sm" type="button">OddsPapi Connection</button>
           <button id="adminOtherLeaguesBtn" class="btn btn-soft btn-sm" type="button">Other Leagues Test</button>
           <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
@@ -994,6 +995,7 @@ tr:last-child td{border-bottom:none}
         </div>
         <div id="adminStatus" class="muted" style="margin-bottom:20px;font-size:14px"></div>
         <div id="adminBasketballPrices" style="margin-bottom:24px"></div>
+        <div id="adminOddsPapi" style="margin-bottom:24px"></div>
         <div id="adminOtherLeagues" style="margin-bottom:24px"></div>
         <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
@@ -1925,6 +1927,19 @@ $("adminBasketballPricesBtn").addEventListener("click", async function () {
       '<br>' + escapeHTML(data.total_quotes) + ' recorded quotes · remaining API credits: ' + escapeHTML(credits) +
       '<br><span class="muted">US-book reference prices, not SportyBet. No profit claim.</span></div>';
   } catch (err) { el.textContent = "Price research unavailable: " + err.message; }
+});
+
+$("adminOddsPapiBtn").addEventListener("click", async function () {
+  var el = $("adminOddsPapi"); el.textContent = "Checking private OddsPapi status…";
+  try {
+    var data = await apiFetch("/admin/basketball-oddspapi/summary", {method:"GET"});
+    if (data.status === "not_configured") { el.textContent = "OddsPapi key is not configured."; return; }
+    if (data.status === "waiting") { el.textContent = "Waiting for a fresh basketball schedule and the first background check."; return; }
+    if (data.status === "reserved" || data.status === "checking") { el.textContent = "The private connection check has started; check back shortly."; return; }
+    if (data.status === "error") { el.textContent = "OddsPapi connection check failed (" + (data.error || "unknown") + "). No public picks were added."; return; }
+    if (data.status !== "ok") { el.textContent = "OddsPapi status is unavailable."; return; }
+    el.textContent = "Private OddsPapi check " + data.day + ": " + (data.matched ? "one exact fixture matched" : "no exact fixture matched") + "; " + data.books + " bookmakers and " + data.markets + " open market entries detected. These counts are not verified betting lines. No picks published.";
+  } catch (err) { el.textContent = "OddsPapi status unavailable."; }
 });
 
 $("adminOtherLeaguesBtn").addEventListener("click", async function () {

@@ -239,6 +239,14 @@ def start_scheduler():
                       id="basketball_reference_odds", replace_existing=True,
                       max_instances=1, coalesce=True)
 
+    # Private compatibility check only. One reserved UTC-day run, max two
+    # OddsPapi calls, independent from football and the customer board.
+    from basketball_oddspapi_probe import run_probe
+    scheduler.add_job(run_probe, "interval", minutes=30,
+                      next_run_time=datetime.now(timezone.utc) + timedelta(seconds=310),
+                      id="basketball_oddspapi_probe", replace_existing=True,
+                      max_instances=1, coalesce=True)
+
     # Other basketball leagues: private test only, separate tables and errors.
     from basketball_multileague import run_league_test
     scheduler.add_job(run_league_test, "interval", hours=6,

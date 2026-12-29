@@ -31,7 +31,7 @@ class ProbeError(Exception):
 def now_utc():return datetime.now(timezone.utc)
 
 def get_json(path,key,params,session=requests):
-    if path not in ('fixtures','odds'):raise ProbeError('invalid_request')
+    if path not in ('fixtures','odds','markets'):raise ProbeError('invalid_request')
     try:
         response=session.get(BASE+'/'+path,params=dict(params,apiKey=key),timeout=20,allow_redirects=False)
         if response.status_code!=200:raise ProbeError('http_'+str(response.status_code))

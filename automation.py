@@ -247,6 +247,14 @@ def start_scheduler():
                       id="basketball_oddspapi_probe", replace_existing=True,
                       max_instances=1, coalesce=True)
 
+    # Private NBA line snapshots, never public picks. Reserved once per UTC
+    # day before requests; at most three API calls/day, plus two in the probe.
+    from basketball_oddspapi_research import run_lines
+    scheduler.add_job(run_lines, "interval", minutes=30,
+                      next_run_time=datetime.now(timezone.utc) + timedelta(seconds=370),
+                      id="basketball_oddspapi_lines", replace_existing=True,
+                      max_instances=1, coalesce=True)
+
     # Other basketball leagues: private test only, separate tables and errors.
     from basketball_multileague import run_league_test
     scheduler.add_job(run_league_test, "interval", hours=6,

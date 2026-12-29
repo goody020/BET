@@ -988,6 +988,7 @@ tr:last-child td{border-bottom:none}
           <button id="adminSyncOddsBtn" class="btn btn-gold btn-sm" type="button">Sync Odds</button>
           <button id="adminBasketballPricesBtn" class="btn btn-soft btn-sm" type="button">Basketball Price Research</button>
           <button id="adminOddsPapiBtn" class="btn btn-soft btn-sm" type="button">OddsPapi Connection</button>
+          <button id="adminLineResearchBtn" class="btn btn-soft btn-sm" type="button">Basketball Line Test</button>
           <button id="adminOtherLeaguesBtn" class="btn btn-soft btn-sm" type="button">Other Leagues Test</button>
           <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
@@ -996,6 +997,7 @@ tr:last-child td{border-bottom:none}
         <div id="adminStatus" class="muted" style="margin-bottom:20px;font-size:14px"></div>
         <div id="adminBasketballPrices" style="margin-bottom:24px"></div>
         <div id="adminOddsPapi" style="margin-bottom:24px"></div>
+        <div id="adminLineResearch" style="margin-bottom:24px"></div>
         <div id="adminOtherLeagues" style="margin-bottom:24px"></div>
         <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
@@ -1940,6 +1942,20 @@ $("adminOddsPapiBtn").addEventListener("click", async function () {
     if (data.status !== "ok") { el.textContent = "OddsPapi status is unavailable."; return; }
     el.textContent = "Private OddsPapi check " + data.day + ": " + (data.matched ? "one exact fixture matched" : "no exact fixture matched") + "; " + data.books + " bookmakers and " + data.markets + " open market entries detected. These counts are not verified betting lines. No picks published.";
   } catch (err) { el.textContent = "OddsPapi status unavailable."; }
+});
+
+$("adminLineResearchBtn").addEventListener("click", async function () {
+  var el = $("adminLineResearch"); el.textContent = "Loading private basketball line test…";
+  try {
+    var data = await apiFetch("/admin/basketball-line-research/summary", {method:"GET"});
+    if (data.status === "not_configured") { el.textContent = "OddsPapi key is not configured."; return; }
+    if (data.status === "waiting") { el.textContent = "Waiting for an upcoming NBA schedule and the first line check."; return; }
+    if (data.status === "reserved" || data.status === "checking") { el.textContent = "Line check in progress; check back shortly."; return; }
+    if (data.status === "error") { el.textContent = "Line check failed (" + (data.error || "unknown") + "). No new picks published."; return; }
+    if (data.status !== "ok") { el.textContent = "Line check unavailable."; return; }
+    var c = data.counts || {};
+    el.textContent = "Private line check " + data.day + ": " + (data.matched ? "one NBA game matched" : "no exact NBA match") + ". Game total snapshots: " + (c.game_total || 0) + "; home team: " + (c.home_total || 0) + "; away team: " + (c.away_total || 0) + ". No new picks published.";
+  } catch (err) { el.textContent = "Line check unavailable."; }
 });
 
 $("adminOtherLeaguesBtn").addEventListener("click", async function () {

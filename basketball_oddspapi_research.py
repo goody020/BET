@@ -1,0 +1,86 @@
+"""Bounded, private NBA over/under line research. No public picks or odds.
+
+At most three OddsPapi calls per UTC day, plus the separate two-call probe.
+Snapshots identify real pre-game lines; they do not prove executable prices,
+profitability, platform rights, or bookmaker availability to Nigerian users.
+"""
+import json
+import os
+import threading
+from datetime import datetime,timedelta,timezone
+from fastapi import APIRouter,Depends
+from sqlalchemy.exc import IntegrityError,SQLAlchemyError
+from app import SessionLocal,User,get_db
+from admin import require_admin
+from sports_models import RatingsCache
+from basketball_board import read_fresh_schedule
+from basketball_feed import parse_time
+from basketball_oddspapi_probe import get_json,find_match,ProbeError
+from basketball_oddspapi_lines import build_catalog,normalize
+
+router=APIRouter(prefix='/admin/basketball-line-research',tags=['admin'])
+PREFIX='basketball:oddspapi:lines:'
+_lock=threading.Lock()
+
+def now_utc():return datetime.now(timezone.utc)
+
+def write(db,row,data):
+ row.teams_json=json.dumps(data,separators=(',',':'));db.add(row);db.commit()
+
+def run_lines():
+ key=os.getenv('ODDSPAPI_API_KEY','').strip()
+ if not key or not _lock.acquire(blocking=False):return
+ db=None;row=None
+ try:
+  db=SessionLocal();now=now_utc();games,_=read_fresh_schedule(db,now)
+  games=[g for g in games if g.get('league')=='NBA']
+  if not games:
+   print('OddsPapi line research: no fresh NBA schedule; no calls.');return
+  day=now.date().isoformat();row=RatingsCache(cache_key=PREFIX+day,updated=day,teams_json=json.dumps({'status':'reserved','day':day,'requests':0,'lines':[]}));db.add(row)
+  try:db.commit()
+  except IntegrityError:db.rollback();return
+  result={'status':'checking','day':day,'requests':1,'matched':False,'lines':[]};write(db,row,result)
+  fixtures=get_json('fixtures',key,{'sportId':11,'from':day,'to':(now+timedelta(days=3)).date().isoformat()})
+  if not isinstance(fixtures,list):raise ProbeError('invalid_fixtures')
+  nba=[f for f in fixtures if isinstance(f,dict) and str(f.get('tournamentName') or '').strip().casefold()=='nba']
+  match=find_match(games,nba,now)
+  if match:
+   matching_games=[g for g in games if find_match([g],nba,now)==match]
+   if len(matching_games)!=1:raise ProbeError('ambiguous_game')
+   result.update({'matched':True,'requests':2});write(db,row,result)
+   board=get_json('odds',key,{'fixtureId':match['fixtureId']})
+   if not isinstance(board,dict) or board.get('fixtureId')!=match['fixtureId']:raise ProbeError('invalid_odds')
+   result['requests']=3;write(db,row,result)
+   catalog=build_catalog(get_json('markets',key,{}))
+   captured=now_utc()
+   lines=normalize(matching_games[0],board,catalog,captured)
+   # deterministic cap; no odds or predictions stored
+   result['lines']=sorted(lines,key=lambda r:(r['bookmaker'],r['kind'],r['line']))[:200]
+  result['status']='ok';write(db,row,result)
+  print('OddsPapi line research: %d calls, %d private line snapshots.'%(result['requests'],len(result['lines'])))
+ except Exception as exc:
+  if db is not None:
+   db.rollback()
+   try:
+    if row is not None:
+     saved=db.query(RatingsCache).filter_by(cache_key=row.cache_key).first()
+     if saved:
+      info=json.loads(saved.teams_json);info['status']='error';info['error']=exc.code if isinstance(exc,ProbeError) else 'internal_error';write(db,saved,info)
+   except Exception:db.rollback()
+  print('OddsPapi line research failed (%s); board unaffected.'%(exc.code if isinstance(exc,ProbeError) else type(exc).__name__))
+ finally:
+  if db is not None:db.close()
+  _lock.release()
+
+@router.get('/summary')
+def summary(user:User=Depends(require_admin),db=Depends(get_db)):
+ if not os.getenv('ODDSPAPI_API_KEY','').strip():return {'status':'not_configured'}
+ try:
+  row=db.query(RatingsCache).filter(RatingsCache.cache_key.like(PREFIX+'%')).order_by(RatingsCache.updated.desc()).first()
+  if not row:return {'status':'waiting'}
+  d=json.loads(row.teams_json);lines=d.get('lines') if isinstance(d,dict) else None
+  if not isinstance(lines,list):return {'status':'unavailable'}
+  kinds={k:sum(isinstance(x,dict) and x.get('kind')==k for x in lines) for k in ('game_total','home_total','away_total')}
+  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error')}
+ except (SQLAlchemyError,ValueError,TypeError,AttributeError):
+  db.rollback();return {'status':'unavailable'}

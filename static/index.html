@@ -985,11 +985,13 @@ tr:last-child td{border-bottom:none}
           <button id="adminSettleBtn" class="btn btn-gold btn-sm" type="button">Force Settle</button>
           <button id="adminRunAllBtn" class="btn btn-gold btn-sm" type="button">Run All</button>
           <button id="adminSyncOddsBtn" class="btn btn-gold btn-sm" type="button">Sync Odds</button>
+          <button id="adminBasketballPricesBtn" class="btn btn-soft btn-sm" type="button">Basketball Price Research</button>
           <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
           <button id="adminLoadPaymentsBtn" class="btn btn-soft btn-sm" type="button">Payments</button>
         </div>
         <div id="adminStatus" class="muted" style="margin-bottom:20px;font-size:14px"></div>
+        <div id="adminBasketballPrices" style="margin-bottom:24px"></div>
         <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
         <div id="adminPayments"></div>
@@ -1881,6 +1883,21 @@ async function loadPerformance() {
 }
 
 /* ---------- ADMIN ---------- */
+$("adminBasketballPricesBtn").addEventListener("click", async function () {
+  var el = $("adminBasketballPrices");
+  el.textContent = "Loading private reference price status…";
+  try {
+    var data = await apiFetch("/admin/basketball-prices/summary", {method:"GET"});
+    if (data.status === "disabled") { el.textContent = "Reference price research is off. No additional odds API quota is being used."; return; }
+    if (data.status === "waiting") { el.textContent = "Reference price research is waiting for its first run."; return; }
+    var credits = data.remaining_credits == null ? "not reported" : String(data.remaining_credits);
+    el.innerHTML = '<div class="empty" style="padding:20px"><b>📊 Private reference prices</b>' +
+      'Last run: ' + escapeHTML(data.latest_day || "—") + ' · ' + escapeHTML(data.latest_run || "—") +
+      '<br>' + escapeHTML(data.total_quotes) + ' recorded quotes · remaining API credits: ' + escapeHTML(credits) +
+      '<br><span class="muted">US-book reference prices, not SportyBet. No profit claim.</span></div>';
+  } catch (err) { el.textContent = "Price research unavailable: " + err.message; }
+});
+
 $("adminBasketballTestBtn").addEventListener("click", async function () {
   var el = $("adminBasketballTest");
   el.textContent = "Loading private basketball test…";

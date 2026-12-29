@@ -224,6 +224,13 @@ def start_scheduler():
                       id="basketball_shadow", replace_existing=True,
                       max_instances=1, coalesce=True)
 
+    # Optional reference-price research, OFF by default. One attempt per UTC
+    # day at most. Uses existing Odds API quota; never claims SportyBet prices.
+    from basketball_reference_capture import run_capture
+    scheduler.add_job(run_capture, "cron", hour=7, minute=10, timezone=timezone.utc,
+                      id="basketball_reference_odds", replace_existing=True,
+                      max_instances=1, coalesce=True)
+
     scheduler.start()
 
     print(

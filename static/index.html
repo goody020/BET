@@ -369,6 +369,11 @@ section{scroll-margin-top:90px}
 }
 .pick-call .mk{font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--text-3);display:block;margin-bottom:3px}
 .pick-call .pk{font-family:var(--disp);font-weight:700;font-size:17px;color:var(--gold-1)}
+/* Basketball-specific context; does not alter football cards. */
+#basketballGames .basket-evidence{font-size:12px;line-height:1.6;color:var(--text-2);padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(212,175,55,.035)}
+#basketballGames .basket-evidence strong{color:var(--gold-1);font-size:10px;letter-spacing:.14em;text-transform:uppercase;display:block;margin-bottom:4px}
+#basketballGames .basket-state{font-family:var(--mono);font-size:11px;color:var(--text-2);margin:0 0 12px}
+#basketballGames .basket-empty{font-size:12px;line-height:1.6;color:var(--text-2)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:7px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 .chip-confidence{background:rgba(212,175,55,.1);color:var(--gold-1);border:1px solid var(--line)}
 .chip-value{background:var(--win-dim);color:var(--win);border:1px solid rgba(47,208,140,.35)}
@@ -1277,8 +1282,18 @@ async function loadBasketball() {
       if (data.stale && g.status !== "finished" && g.status !== "postponed" && g.status !== "cancelled") state = "Last known: " + state + " · updates delayed";
       var score = Number.isInteger(g.home_score) && Number.isInteger(g.away_score) ? " · " + g.home_score + "–" + g.away_score : "";
       var closed = !g.pick || g.pick.closed || data.stale || g.status !== "scheduled" || (!isNaN(when.getTime()) && when.getTime() <= Date.now());
-      var call = g.pick && g.pick.label ? '<div class="pick-call"><span class="mk">' + (closed ? 'PRE-GAME PICK · CLOSED OR STATUS UNCONFIRMED' : 'EXPERIMENTAL PICK') + ' · WINNER INCLUDING OVERTIME</span><span class="pk">' + escapeHTML(g.pick.label) + '</span></div><div class="board-note">Based on recent team results · no odds shown</div>' : '<div class="board-note">Fixture only · no pick available</div>';
-      return '<article class="pick"><div class="pick-meta"><span class="pick-league">' + escapeHTML(g.league || "Basketball") + '</span><span class="pick-kick">' + escapeHTML(dateText) + '</span></div><h3 class="pick-teams">' + escapeHTML(g.home || "Home") + ' <span class="vs">vs</span> ' + escapeHTML(g.away || "Away") + '</h3><div class="board-note" style="margin-bottom:12px">' + escapeHTML(state + score) + '</div>' + call + '</article>';
+      var call;
+      if (g.pick && g.pick.label) {
+        var evidence = g.pick.evidence;
+        var details = 'The model compares team ratings from previous NBA wins and losses, including opponent strength and home-court advantage. It does not account for injuries or lineups.';
+        if (evidence && Number.isInteger(evidence.home_games) && Number.isInteger(evidence.away_games) && evidence.home_games >= 8 && evidence.away_games >= 8) {
+          details += ' Frozen history included ' + evidence.home_games + ' games for ' + (g.home || 'the home team') + ' and ' + evidence.away_games + ' for ' + (g.away || 'the away team') + '.';
+        }
+        call = '<div class="pick-call"><span class="mk">' + (closed ? 'PRE-GAME PICK · CLOSED OR STATUS UNCONFIRMED' : 'EXPERIMENTAL PICK') + ' · WINNER INCLUDING OVERTIME</span><span class="pk">' + escapeHTML(g.pick.label) + '</span></div><div class="basket-evidence"><strong>Why this pick?</strong>' + escapeHTML(details) + ' No odds shown.</div>';
+      } else {
+        call = '<div class="basket-empty">' + (g.league === 'NBA' ? 'No pick was published for this game.' : 'Fixture only · picks for this league are still being tested privately.') + '</div>';
+      }
+      return '<article class="pick"><div class="pick-meta"><span class="pick-league">' + escapeHTML(g.league || "Basketball") + '</span><span class="pick-kick">' + escapeHTML(dateText) + '</span></div><h3 class="pick-teams">' + escapeHTML(g.home || "Home") + ' <span class="vs">vs</span> ' + escapeHTML(g.away || "Away") + '</h3><div class="basket-state">' + escapeHTML(state + score) + '</div>' + call + '</article>';
     }).join("");
   } catch (e) {
     if (requestId !== basketballRequest) return;

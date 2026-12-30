@@ -70,12 +70,36 @@ def publish_ready(db,now=None):
     db.commit()
     return count
 
+def pick_evidence(item, shadow):
+    """Explain only information actually frozen with this exact public pick."""
+    try:
+        if (not shadow or shadow.model_version!=VERSION or item.model_version!=VERSION or
+            shadow.game_id!=item.game_id or shadow.home_id!=item.home_id or shadow.away_id!=item.away_id or
+            shadow.selection!=item.selection or shadow.kickoff_utc!=item.kickoff_utc or
+            shadow.predicted_at_utc>=item.published_at_utc or item.published_at_utc>=item.kickoff_utc):return None
+        history=json.loads(shadow.history_json)
+        if not isinstance(history,list) or len(history)>2000:return None
+        as_of=shadow.predicted_at_utc.replace(tzinfo=timezone.utc)
+        # Stored history is a snapshot; do not infer availability from later data.
+        cutoff=as_of-timedelta(hours=24)
+        for game in history:
+            t=parse_time(game.get('start')) if isinstance(game,dict) else None
+            if not t or t>=cutoff:return None
+        from basketball_model import fit_elo
+        _,counts=fit_elo(history,'nba',as_of)
+        h=counts.get(item.home_id,0);a=counts.get(item.away_id,0)
+        if h<8 or a<8:return None
+        return {'home_games':h,'away_games':a,'as_of_utc':as_of.isoformat()}
+    except (ValueError,TypeError,AttributeError,OverflowError):return None
+
 def attach_picks(db,games,now):
     if not enabled() or not games:return games
     ids=[str(g.get('id')) for g in games if isinstance(g,dict) and g.get('id')]
     if not ids:return games
     rows=db.query(BasketballPublished).filter(BasketballPublished.game_id.in_(ids)).all()
     byid={x.game_id:x for x in rows}
+    shadow_ids=[x.shadow_id for x in rows]
+    shadows={x.id:x for x in db.query(BasketballShadow).filter(BasketballShadow.id.in_(shadow_ids)).all()} if shadow_ids else {}
     for game in games:
         if not isinstance(game,dict):continue
         item=byid.get(str(game.get('id')))
@@ -85,6 +109,8 @@ def attach_picks(db,games,now):
         game['pick']={'label':selected+' to win','market':'Game winner including overtime',
                       'note':'Experimental NBA model using recent team results. No odds shown.',
                       'closed':item.kickoff_utc<=naive_utc(now) or game.get('status')!='scheduled'}
+        evidence=pick_evidence(item,shadows.get(item.shadow_id))
+        if evidence:game['pick']['evidence']=evidence
     return games
 
 def public_record(db):

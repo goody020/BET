@@ -72,15 +72,23 @@ def run_lines():
   if db is not None:db.close()
   _lock.release()
 
+def diagnostics(db,now):
+ # A schedule observation, not proof that the scheduler actually ran.
+ games,stamp=read_fresh_schedule(db,now)
+ return {'schedule_fresh':stamp is not None,
+         'schedule_updated_utc':stamp.isoformat() if stamp else None,
+         'upcoming_nba_games':sum(g.get('league')=='NBA' for g in games),
+         'observed_at_utc':now.isoformat()}
+
 @router.get('/summary')
 def summary(user:User=Depends(require_admin),db=Depends(get_db)):
  if not os.getenv('ODDSPAPI_API_KEY','').strip():return {'status':'not_configured'}
  try:
   row=db.query(RatingsCache).filter(RatingsCache.cache_key.like(PREFIX+'%')).order_by(RatingsCache.updated.desc()).first()
-  if not row:return {'status':'waiting'}
+  if not row:return {'status':'waiting','diagnostics':diagnostics(db,now_utc())}
   d=json.loads(row.teams_json);lines=d.get('lines') if isinstance(d,dict) else None
   if not isinstance(lines,list):return {'status':'unavailable'}
   kinds={k:sum(isinstance(x,dict) and x.get('kind')==k for x in lines) for k in ('game_total','home_total','away_total')}
-  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error')}
+  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'diagnostics':diagnostics(db,now_utc())}
  except (SQLAlchemyError,ValueError,TypeError,AttributeError):
   db.rollback();return {'status':'unavailable'}

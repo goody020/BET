@@ -1964,12 +1964,18 @@ $("adminLineResearchBtn").addEventListener("click", async function () {
   try {
     var data = await apiFetch("/admin/basketball-line-research/summary", {method:"GET"});
     if (data.status === "not_configured") { el.textContent = "OddsPapi key is not configured."; return; }
-    if (data.status === "waiting") { el.textContent = "Waiting for an upcoming NBA schedule and the first line check."; return; }
-    if (data.status === "reserved" || data.status === "checking") { el.textContent = "Line check in progress; check back shortly."; return; }
-    if (data.status === "error") { el.textContent = "Line check failed (" + (data.error || "unknown") + "). No new picks published."; return; }
+    var diag = data.diagnostics || {}, schedule = "";
+    if (diag.schedule_fresh === true) {
+      var stamp = diag.schedule_updated_utc ? new Date(diag.schedule_updated_utc) : null;
+      schedule = " Current source schedule: " + (Number.isInteger(diag.upcoming_nba_games) ? diag.upcoming_nba_games : "unknown number of") + " eligible upcoming NBA games" + (stamp && !isNaN(stamp.getTime()) ? " (updated " + stamp.toLocaleString() + ")" : "") + ".";
+    } else if (diag.schedule_fresh === false) schedule = " Source schedule is missing, invalid or older than eight hours.";
+    var note = " Schedule status does not confirm the background job ran. No new picks published.";
+    if (data.status === "waiting") { el.textContent = "No line check has been recorded yet." + schedule + note; return; }
+    if (data.status === "reserved" || data.status === "checking") { el.textContent = "Last line check (UTC " + (data.day || "unknown date") + ") is recorded as " + data.status + "; it may still be running or interrupted." + schedule + note; return; }
+    if (data.status === "error") { el.textContent = "Last line check (UTC " + (data.day || "unknown date") + ") failed (" + (data.error || "unknown") + ")." + schedule + note; return; }
     if (data.status !== "ok") { el.textContent = "Line check unavailable."; return; }
     var c = data.counts || {};
-    el.textContent = "Private line check " + data.day + ": " + (data.matched ? "one NBA game matched" : "no exact NBA match") + ". Game total snapshots: " + (c.game_total || 0) + "; home team: " + (c.home_total || 0) + "; away team: " + (c.away_total || 0) + ". No new picks published.";
+    el.textContent = "Last private line check (UTC " + data.day + "): " + (data.matched ? "one NBA game matched" : "no exact NBA match") + ". Game total snapshots: " + (c.game_total || 0) + "; home team: " + (c.home_total || 0) + "; away team: " + (c.away_total || 0) + "." + schedule + note;
   } catch (err) { el.textContent = "Line check unavailable."; }
 });
 

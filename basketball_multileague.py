@@ -166,6 +166,18 @@ def summary(user:User=Depends(require_admin),db=Depends(get_db)):
         byslug={slug:{'league':name,'won':0,'lost':0,'pending':0} for slug,name in LEAGUES.items()}
         for slug,result,count in counts:
             if slug in byslug and result in ('won','lost','pending'):byslug[slug][result]=count
-        return {'status':'ok','mode':'private league test; no odds or profit claims','leagues':list(byslug.values())}
+        recent_rows=(db.query(LeagueShadow).filter_by(model_version=VERSION)
+                     .order_by(LeagueShadow.kickoff_utc.desc(),LeagueShadow.id.desc()).limit(30).all())
+        recent=[]
+        for r in recent_rows:
+            if r.league not in LEAGUES or r.selection not in ('home','away'):continue
+            recent.append({'league':LEAGUES[r.league],'home':r.home,'away':r.away,
+                           'pick':(r.home if r.selection=='home' else r.away)+' to win',
+                           'result':r.result,'home_score':r.home_score,'away_score':r.away_score,
+                           'kickoff_utc':r.kickoff_utc.replace(tzinfo=timezone.utc).isoformat(),
+                           'predicted_at_utc':r.predicted_at_utc.replace(tzinfo=timezone.utc).isoformat(),
+                           'settled_at_utc':r.settled_at_utc.replace(tzinfo=timezone.utc).isoformat() if r.settled_at_utc else None})
+        return {'status':'ok','mode':'private league test; no odds or profit claims',
+                'leagues':list(byslug.values()),'recent':recent}
     except SQLAlchemyError:
         db.rollback();return {'status':'not_ready','leagues':[]}

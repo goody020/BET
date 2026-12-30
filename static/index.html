@@ -1967,7 +1967,19 @@ $("adminOtherLeaguesBtn").addEventListener("click", async function () {
     var rows = Array.isArray(data.leagues) ? data.leagues : [];
     el.innerHTML = '<div class="empty" style="padding:20px"><b>🏀 Other leagues · private test</b>' + rows.map(function (r) {
       return '<div>' + escapeHTML(r.league) + ': ' + escapeHTML(r.won) + ' wins · ' + escapeHTML(r.lost) + ' losses · ' + escapeHTML(r.pending) + ' pending</div>';
-    }).join("") + '<span class="muted">Experimental winner picks only. Not public. No odds or profit claim.</span></div>';
+    }).join("") + '<span class="muted">Experimental winner picks only. Not public. No odds or profit claim.</span>' +
+      (Array.isArray(data.recent) && data.recent.length ? '<div style="margin-top:16px;text-align:left"><b>Recent private selections</b>' + data.recent.map(function (r) {
+        var ko = new Date(r.kickoff_utc), frozen = new Date(r.predicted_at_utc);
+        var when = isNaN(ko.getTime()) ? 'Time unavailable' : ko.toLocaleString();
+        var whenFrozen = isNaN(frozen.getTime()) ? 'unknown' : frozen.toLocaleString();
+        var status = r.result === 'won' ? 'WON' : r.result === 'lost' ? 'LOST' : 'PENDING';
+        var score = Number.isInteger(r.home_score) && Number.isInteger(r.away_score) ? ' · ' + r.home_score + '–' + r.away_score : '';
+        return '<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+          '<b>' + escapeHTML(r.league || '') + '</b> · ' + escapeHTML(when) + '<br>' +
+          escapeHTML(r.home || '') + ' vs ' + escapeHTML(r.away || '') + '<br>' +
+          escapeHTML(r.pick || '') + ' · <b>' + escapeHTML(status + score) + '</b><br>' +
+          '<span class="muted">Frozen ' + escapeHTML(whenFrozen) + ' · private research, not a dealt pick</span></div>';
+      }).join("") + '</div>' : '') + '</div>';
   } catch (err) { el.textContent = "League tests unavailable: " + err.message; }
 });
 

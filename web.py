@@ -16,6 +16,7 @@ from basketball_reference_capture import router as basketball_prices_router
 from basketball_oddspapi_probe import router as basketball_oddspapi_router
 from basketball_oddspapi_research import router as basketball_line_research_router
 from basketball_points_shadow import router as basketball_points_research_router
+from apisports_private_probe import router as api_basketball_private_router
 
 import sports_models
 
@@ -34,6 +35,7 @@ api_app.include_router(basketball_prices_router)
 api_app.include_router(basketball_oddspapi_router)
 api_app.include_router(basketball_line_research_router)
 api_app.include_router(basketball_points_research_router)
+api_app.include_router(api_basketball_private_router)
 Base.metadata.create_all(bind=engine)
 
 

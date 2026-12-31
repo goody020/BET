@@ -1,9 +1,8 @@
-"""Persist a stable basketball fixture list until all games are done.
+"""Customer NBA upcoming-game board, independent of pick settlement.
 
-The board is a separate RatingsCache entry. It does not affect football, the
-source schedule cache, NBA predictions or any bookmaker price. Updates are
-background-only; no provider call happens on page views. A postponement or
-cancellation releases the board, but does not decide a betting settlement.
+Started games disappear and fresh upcoming NBA games are appended in a
+background job. No provider call occurs on page views and no game is settled
+by removing it from this list. Other leagues remain private research only.
 """
 import json
 import os
@@ -126,6 +125,15 @@ def _write(db,row,board,now):
     row.teams_json=json.dumps(board,separators=(',',':'))
     row.updated=now.date().isoformat();db.add(row);db.commit()
 
+def eligible_public(g,now):
+    """Only upcoming NBA fixtures belong on the customer board.
+
+    Hiding a started game is not result settlement or cancellation.
+    """
+    if not isinstance(g,dict) or g.get('league')!='NBA' or g.get('status')!='scheduled':return False
+    tip=parse_time(g.get('start_utc'))
+    return bool(tip and tip>now)
+
 def run_board():
     key=os.getenv('BASKETBALL_API_KEY','').strip()
     if not key or not _lock.acquire(blocking=False):return
@@ -134,26 +142,43 @@ def run_board():
         db=SessionLocal();now=utcnow();row=db.query(RatingsCache).filter_by(cache_key=BOARD_KEY).with_for_update().first()
         if row is None:
             games,stamp=read_fresh_schedule(db,now)
+            games=[g for g in games if eligible_public(g,now)]
             if not games:return
             board={'pinned_at':now.isoformat(),'checked_at':stamp.isoformat(),'games':games}
             row=RatingsCache(cache_key=BOARD_KEY)
             _write(db,row,board,now)
-            print('Basketball board: pinned %d games.'%len(games))
+            print('Basketball board: added %d upcoming NBA games.'%len(games))
         else:
             try:board=json.loads(row.teams_json)
             except (ValueError,TypeError):raise ValueError('invalid stored board')
-            games=board.get('games') if isinstance(board,dict) else None
-            if not isinstance(games,list) or not games or not all(isinstance(g,dict) for g in games):raise ValueError('invalid stored board')
-            complete_check=collect_statuses(games,key,now)
-            if complete_check:board['checked_at']=now.isoformat()
-            if all(g.get('status') in TERMINAL for g in games):
-                next_games,stamp=read_fresh_schedule(db,now,{g['id'] for g in games})
-                if next_games:
-                    board={'pinned_at':now.isoformat(),'checked_at':stamp.isoformat(),'games':next_games}
-                    print('Basketball board: previous list finished; pinned %d new games.'%len(next_games))
-                else:print('Basketball board: games finished; waiting for the next list.')
-            _write(db,row,board,now)
-        # Release already frozen NBA picks for this actual board only.
+            stored=board.get('games') if isinstance(board,dict) else None
+            if not isinstance(stored,list) or not stored or not all(isinstance(g,dict) for g in stored):raise ValueError('invalid stored board')
+            current=[g for g in stored if eligible_public(g,now)]
+            # Rotation runs frequently, but provider status requests stay at
+            # most once per 2 hours per board. Nothing is fetched on page views.
+            last=parse_time(board.get('status_checked_at')) or parse_time(board.get('checked_at'))
+            if current and (not last or last>now+timedelta(minutes=5) or now-last>=timedelta(hours=2)):
+                if collect_statuses(current,key,now):board['checked_at']=now.isoformat()
+                board['status_checked_at']=now.isoformat()
+            current=[g for g in current if eligible_public(g,now)]
+            # Keep remaining games in place, append new NBA fixtures from a
+            # fresh schedule. Already-dealt picks remain in their own tables.
+            # Avoid reviving explicit terminal states from an old feed, but
+            # allow a started fixture whose kickoff was corrected into future.
+            seen={str(g.get('id')) for g in stored if eligible_public(g,now) or g.get('status') in TERMINAL}
+            upcoming,stamp=read_fresh_schedule(db,now,seen)
+            fresh=[g for g in upcoming if eligible_public(g,now)]
+            games=current+fresh
+            if fresh and not current and stamp:board['checked_at']=stamp.isoformat()
+            if games:
+                board['games']=games
+                if fresh:print('Basketball board: appended %d upcoming NBA games.'%len(fresh))
+                _write(db,row,board,now)
+            else:
+                # Preserve the last stored board as a recovery anchor; response
+                # filtering shows an empty board, not started or other leagues.
+                _write(db,row,board,now)
+                print('Basketball board: waiting for upcoming NBA games.')
         try:
             from basketball_published import publish_ready
             published=publish_ready(db,utcnow())
@@ -172,7 +197,7 @@ def board_response(db,now=None):
     if not board:
         return {'status':'not_configured' if not os.getenv('BASKETBALL_API_KEY','').strip() else 'waiting','updated_at':None,'games':[]}
     checked=parse_time(board.get('checked_at'))
+    games=[g for g in board['games'] if eligible_public(g,now)]
     return {'status':'ok','updated_at':board.get('checked_at'),'pinned_at':board['pinned_at'],
-            'stale':not checked or now-checked>timedelta(hours=6),
-            'all_complete':all(isinstance(g,dict) and g.get('status') in TERMINAL for g in board['games']),
-            'games':board['games']}
+            'server_now':now.isoformat(),'stale':not checked or now-checked>timedelta(hours=6),
+            'all_complete':not games,'games':games}

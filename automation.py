@@ -217,10 +217,10 @@ def start_scheduler():
                       run_date=datetime.now(timezone.utc) + timedelta(seconds=100),
                       id="basketball_boot", replace_existing=True)
 
-    # A pinned list survives refreshes/restarts. Status updates every 2 hours;
-    # postponed/cancelled fixtures do not hold up the next list.
+    # Upcoming board reconciles every 30 minutes; status calls are throttled
+    # inside the board job to roughly two hours. No calls occur on page views.
     from basketball_board import run_board
-    scheduler.add_job(run_board, "interval", hours=2,
+    scheduler.add_job(run_board, "interval", minutes=30,
                       next_run_time=datetime.now(timezone.utc) + timedelta(seconds=155),
                       id="basketball_pinned_board", replace_existing=True,
                       max_instances=1, coalesce=True)

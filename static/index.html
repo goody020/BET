@@ -942,8 +942,8 @@ tr:last-child td{border-bottom:none}
     <section id="panel-basketball" class="tabpanel hidden" role="tabpanel">
       <div class="app-head"><span class="sec-num">BASKETBALL</span><h2>Basketball</h2>
         <span class="spacer"></span><button class="btn btn-soft btn-sm" type="button" id="basketballRefresh">Check updates</button></div>
-      <div class="board-tabs"><span class="board-label">Basketball board</span><span class="board-note">Fixed list · status checked roughly every 2 hours · times in your timezone</span></div>
-      <div class="feed-note feed-live" style="display:block;margin-bottom:18px">EXPERIMENTAL NBA WINNER PICKS · OTHER LEAGUES ARE FIXTURE-ONLY · NO ODDS OR GUARANTEES</div>
+      <div class="board-tabs"><span class="board-label">Basketball board</span><span class="board-note">Upcoming NBA games · status checked roughly every 2 hours · times in your timezone</span></div>
+      <div class="feed-note feed-live" style="display:block;margin-bottom:18px">EXPERIMENTAL NBA WINNER PICKS · OTHER LEAGUES IN PRIVATE TESTING · NO ODDS OR GUARANTEES</div>
       <div id="basketballStatus" class="board-note" role="status">Loading basketball fixtures…</div>
       <div id="basketballGames" class="picks-grid" style="margin-top:16px"></div>
       <div id="basketballRecord" style="margin-top:28px"></div>
@@ -1250,9 +1250,10 @@ window.addEventListener("hashchange", function () {
   if (isAuthed() && t) selectTab(t, false);
 });
 
-/* NBA beta: one published pick per match; other leagues show fixtures only. */
-var basketballRequest = 0;
+/* NBA beta: upcoming games only; other leagues remain private. */
+var basketballRequest = 0, basketballTipTimer = null;
 async function loadBasketball() {
+  if (basketballTipTimer) { clearTimeout(basketballTipTimer); basketballTipTimer = null; }
   var requestId = ++basketballRequest;
   var status = $("basketballStatus"), grid = $("basketballGames");
   status.textContent = "Loading basketball fixtures…";
@@ -1267,11 +1268,20 @@ async function loadBasketball() {
       return;
     }
     var games = Array.isArray(data.games) ? data.games.slice() : [];
-    if (!games.length) { status.textContent = "No upcoming games found in the selected leagues. Check back after the next update."; return; }
+    if (!games.length) { status.textContent = "No upcoming NBA games on the board yet. Check back after the next update."; return; }
+    // Refresh after the earliest tipoff using server time; no provider call is
+    // made by this read. Past games then disappear even if the tab stays open.
+    var serverNow = data.server_now ? Date.parse(data.server_now) : NaN;
+    if (!isNaN(serverNow)) {
+      var futureStarts = games.map(function(g) { return Date.parse(g.start_utc); }).filter(function(t) { return !isNaN(t) && t > serverNow; });
+      if (futureStarts.length) {
+        var delay = Math.max(1000, Math.min(2147480000, Math.min.apply(null, futureStarts) - serverNow + 1500));
+        basketballTipTimer = setTimeout(function() { if (currentTab === "basketball" && isAuthed()) loadBasketball(); }, delay);
+      }
+    }
     var checked = data.updated_at ? new Date(data.updated_at) : null;
     var checkedText = checked && !isNaN(checked.getTime()) ? checked.toLocaleString() : "unknown";
-    status.textContent = data.all_complete ? "All games finished or postponed · waiting for the next list." :
-      games.length + " games · this list stays until the games finish · last checked " + checkedText;
+    status.textContent = games.length + " upcoming NBA games · games leave this list at tipoff · last checked " + checkedText;
     if (data.stale) status.textContent += " · STATUS UPDATES DELAYED";
     grid.innerHTML = games.map(function (g) {
       var when = new Date(g.start_utc);

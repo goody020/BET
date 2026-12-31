@@ -3,7 +3,8 @@
 No HTTP, persistence or publication. Produces no picks and never uses odds as
 model input. Inputs must already be authorized API responses. Market/selection
 status, full-game overtime, numeric line, outcome identity, timestamps and
-both sides must match. Provider contract and rights remain to be verified.
+both sides must match. The change timestamp is not itself a freshness test;
+active flags are provider claims, not proof of an executable bet or rights.
 """
 from datetime import datetime,timedelta,timezone
 from decimal import Decimal,InvalidOperation
@@ -36,7 +37,7 @@ def build_catalog(markets):
   rows[mid]={'kind':kind,'line':line,'outcomes':labels}
  return rows
 
-def normalize(fixture,board,catalog,now,max_age=timedelta(hours=3),diagnostics=None):
+def normalize(fixture,board,catalog,now,diagnostics=None):
  if not isinstance(now,datetime) or now.utcoffset() is None:raise ValueError('timezone required')
  def inc(key):
   if diagnostics is not None:diagnostics[key]=diagnostics.get(key,0)+1
@@ -85,8 +86,10 @@ def normalize(fixture,board,catalog,now,max_age=timedelta(hours=3),diagnostics=N
     stamp=parse_time(item.get('changedAt'))
     if not stamp or stamp>now+timedelta(minutes=1):
      inc('invalid_time_sides');continue
-    if now-stamp>max_age:
-     inc('older_than_three_hours_sides');continue
+    # changedAt marks the last recorded price change, not the last time
+    # the bookmaker was checked. An unchanged price may be hours old.
+    # Count older changes for research without treating them as stale.
+    if now-stamp>timedelta(hours=3):inc('older_change_sides')
     entries[side]=stamp
    if set(entries)!={'over','under'}:
     inc('incomplete_market_entries');continue
@@ -94,5 +97,6 @@ def normalize(fixture,board,catalog,now,max_age=timedelta(hours=3),diagnostics=N
    out.append({'game_id':str(fixture['id']),'source_event_id':board['fixtureId'],'bookmaker':slug,
     'kind':spec['kind'],'line':spec['line'],'period':'full_game_including_overtime',
     'captured_at':now.astimezone(timezone.utc).isoformat(),'oldest_change_at':min(entries.values()).isoformat(),
+    'freshness_verified':False,
     'kickoff':start.isoformat()})
  return out

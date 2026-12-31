@@ -96,7 +96,7 @@ def summary(user:User=Depends(require_admin),db=Depends(get_db)):
   if not isinstance(lines,list):return {'status':'unavailable'}
   kinds={k:sum(isinstance(x,dict) and x.get('kind')==k for x in lines) for k in ('game_total','home_total','away_total')}
   return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'stage':d.get('stage'),'started_at':d.get('started_at'),
-          'filter_counts':{k:v for k,v in (d.get('filter_counts') or {}).items() if k in ('catalog_entries','fixture_rejected','book_data_missing','inactive_books','active_books','catalog_market_entries','inactive_markets','active_market_entries','missing_outcome_data','missing_side_data','inactive_or_missing_sides','not_main_line_sides','invalid_time_sides','older_than_three_hours_sides','incomplete_market_entries','accepted_market_entries') and isinstance(v,int) and not isinstance(v,bool) and v>=0},
+          'filter_counts':{k:v for k,v in (d.get('filter_counts') or {}).items() if k in ('catalog_entries','fixture_rejected','book_data_missing','inactive_books','active_books','catalog_market_entries','inactive_markets','active_market_entries','missing_outcome_data','missing_side_data','inactive_or_missing_sides','not_main_line_sides','invalid_time_sides','older_than_three_hours_sides','older_change_sides','incomplete_market_entries','accepted_market_entries') and isinstance(v,int) and not isinstance(v,bool) and v>=0},
           'diagnostics':diagnostics(db,now_utc())}
  except (SQLAlchemyError,ValueError,TypeError,AttributeError):
   db.rollback();return {'status':'unavailable'}

@@ -217,10 +217,10 @@ def start_scheduler():
                       run_date=datetime.now(timezone.utc) + timedelta(seconds=100),
                       id="basketball_boot", replace_existing=True)
 
-    # Upcoming board reconciles every 30 minutes; status calls are throttled
-    # inside the board job to roughly two hours. No calls occur on page views.
+    # Basketball board reconciliation runs every six hours; page views
+    # never request provider data. NBA settlement has a separate six-hour job.
     from basketball_board import run_board
-    scheduler.add_job(run_board, "interval", minutes=30,
+    scheduler.add_job(run_board, "interval", hours=6,
                       next_run_time=datetime.now(timezone.utc) + timedelta(seconds=155),
                       id="basketball_pinned_board", replace_existing=True,
                       max_instances=1, coalesce=True)

@@ -206,6 +206,12 @@ def run_shadow():
     finally:
         if db is not None: db.close()
         _lock.release()
+        # Private points research reads our already-saved scores and lines only.
+        try:
+            from basketball_points_shadow import run_points_research
+            run_points_research()
+        except Exception as e:
+            print('Basketball private points hook failed (%s); winner job unaffected.'%type(e).__name__)
 
 @router.get('/summary')
 def summary(user:User=Depends(require_admin),db=Depends(get_db)):

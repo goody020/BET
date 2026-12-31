@@ -64,6 +64,11 @@ def run_lines():
    result['lines']=sorted(lines,key=lambda r:(r['bookmaker'],r['kind'],r['line']))[:200]
   result['status']='ok';result['stage']='complete';write(db,row,result)
   print('OddsPapi line research: %d calls, %d private line snapshots.'%(result['requests'],len(result['lines'])))
+  # Consume only persisted snapshots; this hook makes no provider calls.
+  try:
+   from basketball_points_shadow import run_points_research
+   run_points_research()
+  except Exception as exc:print('Basketball private points hook failed (%s); line check unaffected.'%type(exc).__name__)
  except Exception as exc:
   if db is not None:
    db.rollback()

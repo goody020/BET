@@ -994,6 +994,7 @@ tr:last-child td{border-bottom:none}
           <button id="adminBasketballPricesBtn" class="btn btn-soft btn-sm" type="button">Basketball Price Research</button>
           <button id="adminOddsPapiBtn" class="btn btn-soft btn-sm" type="button">OddsPapi Connection</button>
           <button id="adminLineResearchBtn" class="btn btn-soft btn-sm" type="button">Basketball Line Test</button>
+          <button id="adminPointsResearchBtn" class="btn btn-soft btn-sm" type="button">Points Research</button>
           <button id="adminOtherLeaguesBtn" class="btn btn-soft btn-sm" type="button">Other Leagues Test</button>
           <button id="adminBasketballTestBtn" class="btn btn-soft btn-sm" type="button">Basketball Test</button>
           <button id="adminLoadUsersBtn" class="btn btn-soft btn-sm" type="button">Users</button>
@@ -1003,6 +1004,7 @@ tr:last-child td{border-bottom:none}
         <div id="adminBasketballPrices" style="margin-bottom:24px"></div>
         <div id="adminOddsPapi" style="margin-bottom:24px"></div>
         <div id="adminLineResearch" style="margin-bottom:24px"></div>
+        <div id="adminPointsResearch" style="margin-bottom:24px"></div>
         <div id="adminOtherLeagues" style="margin-bottom:24px"></div>
         <div id="adminBasketballTest" style="margin-bottom:24px"></div>
         <div id="adminUsers" style="margin-bottom:24px"></div>
@@ -1987,6 +1989,19 @@ $("adminLineResearchBtn").addEventListener("click", async function () {
     var c = data.counts || {};
     el.textContent = "Last private line check (UTC " + data.day + "): " + (data.matched ? "one NBA game matched" : "no exact NBA match") + ". Game total snapshots: " + (c.game_total || 0) + "; home team: " + (c.home_total || 0) + "; away team: " + (c.away_total || 0) + "." + schedule + note;
   } catch (err) { el.textContent = "Line check unavailable."; }
+});
+
+$("adminPointsResearchBtn").addEventListener("click", async function () {
+  var el = $("adminPointsResearch"); el.textContent = "Loading private points research…";
+  try {
+    var data = await apiFetch("/admin/basketball-points-research/summary", {method:"GET"});
+    if (!data || data.status !== "ok") { el.textContent = "Points research is waiting for its first background run."; return; }
+    var names = {game_total:"Game total",home_total:"Home team total",away_total:"Away team total"};
+    var rows = Array.isArray(data.markets) ? data.markets : [];
+    el.innerHTML = '<div class="empty" style="padding:20px"><b>🏀 Private points research</b>' + rows.map(function(r) {
+      return '<div>' + escapeHTML(names[r.kind] || "Unknown") + ': ' + escapeHTML(r.won) + ' wins · ' + escapeHTML(r.lost) + ' losses · ' + escapeHTML(r.push) + ' pushes · ' + escapeHTML(r.pending) + ' pending</div>';
+    }).join("") + (rows.every(function(r) { return !r.won && !r.lost && !r.push && !r.pending; }) ? '<div>No selections recorded yet. A matched upcoming NBA line and sufficient team history are required.</div>' : '') + '<span class="muted">Experimental and private. Provider line freshness and betting availability are not verified. No prices, public picks or profit claim.</span></div>';
+  } catch (err) { el.textContent = "Points research temporarily unavailable."; }
 });
 
 $("adminOtherLeaguesBtn").addEventListener("click", async function () {

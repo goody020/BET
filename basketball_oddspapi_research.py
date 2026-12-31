@@ -10,7 +10,8 @@ import threading
 from datetime import datetime,timedelta,timezone
 from fastapi import APIRouter,Depends
 from sqlalchemy.exc import IntegrityError,SQLAlchemyError
-from app import SessionLocal,User,get_db
+from app import SessionLocal,User,get_db,engine
+import oddspapi_shared_budget as shared_budget
 from admin import require_admin
 from sports_models import RatingsCache
 from basketball_board import read_fresh_schedule
@@ -36,6 +37,8 @@ def run_lines():
   games=[g for g in games if g.get('league')=='NBA']
   if not games:
    print('OddsPapi line research: no fresh NBA schedule; no calls.');return
+  if not shared_budget.available(engine):
+   print('OddsPapi line research: shared budget unavailable; no calls.');return
   day=now.date().isoformat();row=RatingsCache(cache_key=PREFIX+day,updated=day,teams_json=json.dumps({'status':'reserved','day':day,'requests':0,'lines':[]}));db.add(row)
   try:db.commit()
   except IntegrityError:db.rollback();return
@@ -91,6 +94,14 @@ def diagnostics(db,now):
          'upcoming_nba_games':sum(g.get('league')=='NBA' for g in games),
          'observed_at_utc':now.isoformat()}
 
+def display_run_status(record, now):
+ raw=record.get('status','unavailable')
+ if raw not in ('checking','reserved'):return raw
+ started=parse_time(record.get('started_at'))
+ if not started:return 'incomplete_unknown'
+ if now-started>timedelta(minutes=3):return 'possibly_interrupted'
+ return raw
+
 @router.get('/summary')
 def summary(user:User=Depends(require_admin),db=Depends(get_db)):
  if not os.getenv('ODDSPAPI_API_KEY','').strip():return {'status':'not_configured'}
@@ -100,7 +111,9 @@ def summary(user:User=Depends(require_admin),db=Depends(get_db)):
   d=json.loads(row.teams_json);lines=d.get('lines') if isinstance(d,dict) else None
   if not isinstance(lines,list):return {'status':'unavailable'}
   kinds={k:sum(isinstance(x,dict) and x.get('kind')==k for x in lines) for k in ('game_total','home_total','away_total')}
-  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'stage':d.get('stage'),'started_at':d.get('started_at'),
+  raw_status=d.get('status','unavailable')
+  display_status=display_run_status(d,now_utc())
+  return {'status':display_status,'recorded_status':raw_status,'requests_note':'Recorded stages may not equal provider calls; consult shared budget attempts.', 'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'stage':d.get('stage'),'started_at':d.get('started_at'),
           'filter_counts':{k:v for k,v in (d.get('filter_counts') or {}).items() if k in ('catalog_entries','fixture_rejected','book_data_missing','inactive_books','active_books','catalog_market_entries','inactive_markets','active_market_entries','missing_outcome_data','missing_side_data','inactive_or_missing_sides','not_main_line_sides','invalid_time_sides','older_than_three_hours_sides','older_change_sides','incomplete_market_entries','accepted_market_entries') and isinstance(v,int) and not isinstance(v,bool) and v>=0},
           'diagnostics':diagnostics(db,now_utc())}
  except (SQLAlchemyError,ValueError,TypeError,AttributeError):

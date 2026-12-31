@@ -1984,6 +1984,7 @@ $("adminLineResearchBtn").addEventListener("click", async function () {
     var note = " Schedule status does not confirm the background job ran. No new picks published.";
     if (data.status === "waiting") { el.textContent = "No line check has been recorded yet." + schedule + note; return; }
     if (data.status === "reserved" || data.status === "checking") { el.textContent = "Last line check (UTC " + (data.day || "unknown date") + ") is recorded as " + data.status + "; it may still be running or interrupted." + schedule + note; return; }
+    if (data.status === "possibly_interrupted" || data.status === "incomplete_unknown") { el.textContent = "Last line check (UTC " + (data.day || "unknown date") + ") is incomplete; it may have been interrupted. No automatic retry is forced." + schedule + note; return; }
     if (data.status === "error") { el.textContent = "Last line check (UTC " + (data.day || "unknown date") + ") failed (" + (data.error || "unknown") + ")." + schedule + note; return; }
     if (data.status !== "ok") { el.textContent = "Line check unavailable."; return; }
     var c = data.counts || {};

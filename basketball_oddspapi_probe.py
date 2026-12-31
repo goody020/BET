@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 import requests
 from fastapi import APIRouter, Depends
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from app import SessionLocal, User, get_db
+from app import SessionLocal, User, get_db, engine
+import oddspapi_shared_budget as shared_budget
 from admin import require_admin
 from sports_models import RatingsCache
 from basketball_feed import parse_time
@@ -33,11 +34,21 @@ def now_utc():return datetime.now(timezone.utc)
 def get_json(path,key,params,session=requests):
     if path not in ('fixtures','odds','markets'):raise ProbeError('invalid_request')
     try:
+        ticket=shared_budget.reserve(engine)
+    except Exception:
+        raise ProbeError('shared_budget_denied')
+    try:
         response=session.get(BASE+'/'+path,params=dict(params,apiKey=key),timeout=20,allow_redirects=False)
         if response.status_code!=200:raise ProbeError('http_'+str(response.status_code))
         data=response.json()
-    except ProbeError:raise
-    except (requests.RequestException,ValueError):raise ProbeError('network_or_invalid_json')
+    except Exception as exc:
+        # If this update fails, the committed in-flight reservation still blocks requests.
+        try:shared_budget.finish(engine,ticket,False)
+        except Exception:pass
+        if isinstance(exc,ProbeError):raise
+        raise ProbeError('network_or_invalid_json')
+    try:shared_budget.finish(engine,ticket,True)
+    except Exception:raise ProbeError('shared_budget_error')
     return data
 
 def find_match(schedule,fixtures,now):
@@ -81,6 +92,8 @@ def _save(db,row,result):
     row.teams_json=json.dumps(result,separators=(',',':'));db.add(row);db.commit()
 
 def run_probe():
+    # Off by default so the separate probe cannot consume the line collector's budget.
+    if os.getenv('ODDSPAPI_COMPATIBILITY_PROBE_ENABLED','').strip().lower() not in ('1','true','yes','on'):return
     key=os.getenv('ODDSPAPI_API_KEY','').strip()
     if not key or not _lock.acquire(blocking=False):return
     db=None;row=None
@@ -88,6 +101,9 @@ def run_probe():
         db=SessionLocal();now=now_utc();schedule,_=read_fresh_schedule(db,now)
         if not schedule:
             print('OddsPapi basketball probe: no fresh schedule; skipped without API calls.');return
+        if not shared_budget.available(engine):
+            print('OddsPapi basketball probe: shared budget unavailable; no calls.')
+            return
         day=now.date().isoformat();row=RatingsCache(cache_key=PREFIX+day,updated=day,
             teams_json=json.dumps({'status':'reserved','day':day,'requests':0}))
         db.add(row)
@@ -129,3 +145,22 @@ def summary(user:User=Depends(require_admin),db=Depends(get_db)):
         return {k:data[k] for k in ('status','day','requests','matched','books','markets','error') if k in data}
     except (SQLAlchemyError,ValueError,TypeError):
         db.rollback();return {'status':'unavailable'}
+
+
+@router.get('/budget')
+def budget_status(user:User=Depends(require_admin)):
+    return shared_budget.status(engine)
+
+from pydantic import BaseModel
+from fastapi import HTTPException
+
+class BudgetResume(BaseModel):
+    confirmation: str
+
+@router.post('/budget/resume')
+def budget_resume(body:BudgetResume,user:User=Depends(require_admin)):
+    if body.confirmation != 'I verified at least 60 requests remain and the account permits this use':
+        raise HTTPException(status_code=400,detail='Verify quota and terms first')
+    if not shared_budget.resume(engine):
+        raise HTTPException(status_code=409,detail='In-flight reservation cannot be reset here')
+    return shared_budget.status(engine)

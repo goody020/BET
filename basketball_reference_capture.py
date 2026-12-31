@@ -10,6 +10,7 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 import requests
+import odds_shared_guard as odds_guard
 from fastapi import APIRouter, Depends
 from sqlalchemy import Column, DateTime, Float, Integer, String
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -64,7 +65,7 @@ def read_schedule(db,now):
     except (TypeError,ValueError,AttributeError):return []
 
 def fetch_odds(key,session=requests):
-    r=session.get(API_URL,headers={'x-api-key':key},params={'regions':'us','markets':'h2h,spreads,totals','oddsFormat':'decimal','dateFormat':'iso'},timeout=20)
+    r=odds_guard.guarded_get(engine,session,API_URL,headers={'x-api-key':key},params={'regions':'us','markets':'h2h,spreads,totals','oddsFormat':'decimal','dateFormat':'iso'},timeout=20)
     r.raise_for_status();data=r.json()
     if not isinstance(data,list):raise ValueError('invalid odds response')
     remaining=r.headers.get('x-requests-remaining')

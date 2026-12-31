@@ -10,6 +10,7 @@ from flutterwave import router as flutterwave_router
 from picks import router as picks_router
 from performance import router as performance_router
 from admin import router as admin_router
+from odds_guard_admin import router as odds_guard_router
 from basketball_shadow import router as basketball_shadow_router
 from basketball_multileague import router as basketball_league_router
 from basketball_reference_capture import router as basketball_prices_router
@@ -27,6 +28,7 @@ api_app.include_router(flutterwave_router)
 api_app.include_router(picks_router)
 api_app.include_router(performance_router)
 api_app.include_router(admin_router)
+api_app.include_router(odds_guard_router)
 api_app.include_router(history_router)
 api_app.include_router(basketball_router)
 api_app.include_router(basketball_shadow_router)

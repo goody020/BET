@@ -53,7 +53,8 @@ try:
 except Exception:  # python-dotenv absent on the server is fine
     pass
 
-from app import SessionLocal
+from app import SessionLocal, engine
+import odds_shared_guard as odds_guard
 from sports_models import Fixture, Prediction, OddsInsight
 
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
@@ -157,10 +158,10 @@ def fetch_odds():
         }
 
         try:
-            response = requests.get(url, params=params, timeout=30)
+            response = odds_guard.guarded_get(engine, requests, url, params=params, timeout=30)
         except Exception as e:
-            print(f"Failed to fetch odds for {sport_key}: {e}")
-            continue
+            print(f"Odds API skipped or halted ({type(e).__name__}); stopping odds sync.")
+            break
 
         last = response.headers.get("x-requests-last")
         rem = response.headers.get("x-requests-remaining")
@@ -181,6 +182,10 @@ def fetch_odds():
             except Exception:
                 detail = response.text[:200]
             print(f"Odds API error for {sport_key} (HTTP {response.status_code}): {detail}")
+
+        # A provider error or missing balance also persistently pauses the shared guard.
+        if response.status_code != 200 or remaining is None:
+            break
 
         # Protect the monthly budget: stop fetching further leagues
         if remaining is not None and remaining <= MIN_REMAINING_CREDITS:

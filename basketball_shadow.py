@@ -126,7 +126,19 @@ def create_predictions(db, history, now):
     db.commit()
     return count
 
+def index_unique_games(games):
+    """Reject ambiguous duplicate provider IDs instead of picking one result."""
+    index={};duplicates=set()
+    for game in games:
+        if not isinstance(game,dict) or not game.get('id'):continue
+        gid=str(game['id'])
+        if gid in index or gid in duplicates:
+            duplicates.add(gid);index.pop(gid,None)
+        else:index[gid]=game
+    return index, len(duplicates)
+
 def settle_one(row, game, now):
+    if row.result!='pending' or row.selection not in ('home','away'):return False
     if not isinstance(game,dict) or str(game.get('id'))!=row.game_id: return False
     league=game.get('league') or {};h=game.get('home') or {};a=game.get('away') or {}
     if not all(isinstance(x,dict) for x in (league,h,a)): return False
@@ -159,7 +171,8 @@ def settle_pending(db,key,now,session=requests):
             body=provider_get('/games/date/'+day,key,{'tz':'UTC','league':'nba'},session)
             games=body.get('data')
             if not isinstance(games,list): continue
-            indexed={str(g.get('id')):g for g in games if isinstance(g,dict) and g.get('id')}
+            indexed,duplicate_count=index_unique_games(games)
+            if duplicate_count:print('Basketball NBA settlement: %d duplicate game IDs held pending.'%duplicate_count)
             for row in rows:
                 if settle_one(row,indexed.get(row.game_id),now): done+=1
         except Exception:

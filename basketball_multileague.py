@@ -17,7 +17,7 @@ from admin import require_admin
 from sports_models import RatingsCache
 from basketball_feed import parse_time
 from basketball_model import experimental_pick
-from basketball_shadow import provider_get,naive_utc
+from basketball_shadow import provider_get,naive_utc,index_unique_games
 
 router=APIRouter(prefix='/admin/basketball-league-test',tags=['admin'])
 LeagueBase=declarative_base()
@@ -102,6 +102,7 @@ def create_league_picks(db,games,history,slug,now):
     db.commit();return made
 
 def settle_one(row,game,now):
+    if row.result!='pending':return False
     if not isinstance(game,dict) or str(game.get('id'))!=row.game_id:return False
     league=game.get('league') or {};h=game.get('home') or {};a=game.get('away') or {}
     if not all(isinstance(x,dict) for x in (league,h,a)):return False
@@ -127,7 +128,8 @@ def settle_pending(db,key,now,session=None):
             body=provider_get('/games/date/'+day,key,{'tz':'UTC','league':','.join(LEAGUES)},**kwargs)
             games=body.get('data')
             if not isinstance(games,list):continue
-            indexed={str(g.get('id')):g for g in games if isinstance(g,dict) and g.get('id')}
+            indexed,duplicate_count=index_unique_games(games)
+            if duplicate_count:print('Basketball league settlement: %d duplicate game IDs held pending.'%duplicate_count)
             for row in group:
                 if settle_one(row,indexed.get(row.game_id),now):done+=1
         except Exception:continue

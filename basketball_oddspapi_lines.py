@@ -36,39 +36,61 @@ def build_catalog(markets):
   rows[mid]={'kind':kind,'line':line,'outcomes':labels}
  return rows
 
-def normalize(fixture,board,catalog,now,max_age=timedelta(hours=3)):
+def normalize(fixture,board,catalog,now,max_age=timedelta(hours=3),diagnostics=None):
  if not isinstance(now,datetime) or now.utcoffset() is None:raise ValueError('timezone required')
+ def inc(key):
+  if diagnostics is not None:diagnostics[key]=diagnostics.get(key,0)+1
+ if diagnostics is not None:diagnostics['catalog_entries']=len(catalog) if isinstance(catalog,dict) else 0
  if not isinstance(fixture,dict) or not isinstance(board,dict) or not isinstance(catalog,dict):return []
  start=parse_time(fixture.get('start_utc'));remote=parse_time(board.get('startTime'))
  if (not start or not remote or now>=start or now>=remote or abs((start-remote).total_seconds())>3600 or
      board.get('sportId')!=11 or board.get('statusId')!=0 or board.get('hasOdds') is not True or
      not name(fixture.get('home')) or not name(fixture.get('away')) or
      name(fixture.get('home'))==name(fixture.get('away')) or
-     name(fixture.get('home'))!=name(board.get('participant1Name')) or name(fixture.get('away'))!=name(board.get('participant2Name'))):return []
- if not fixture.get('id') or not isinstance(board.get('fixtureId'),str) or not board['fixtureId']:return []
+     name(fixture.get('home'))!=name(board.get('participant1Name')) or name(fixture.get('away'))!=name(board.get('participant2Name'))):
+  inc('fixture_rejected');return []
+ if not fixture.get('id') or not isinstance(board.get('fixtureId'),str) or not board['fixtureId']:
+  inc('fixture_rejected');return []
  books=board.get('bookmakerOdds')
- if not isinstance(books,dict):return []
+ if not isinstance(books,dict):
+  inc('book_data_missing');return []
  out=[]
  for slug,book in books.items():
   if not isinstance(slug,str) or not slug or len(slug)>100 or not isinstance(book,dict):continue
-  if book.get('bookmakerIsActive') is not True or book.get('suspended') is not False:continue
+  if book.get('bookmakerIsActive') is not True or book.get('suspended') is not False:
+   inc('inactive_books');continue
+  inc('active_books')
   markets=book.get('markets')
   if not isinstance(markets,dict):continue
   for mid,market in markets.items():
    spec=catalog.get(str(mid))
-   if not spec or not isinstance(market,dict) or market.get('marketActive') is not True:continue
+   if not spec:continue
+   inc('catalog_market_entries')
+   if not isinstance(market,dict) or market.get('marketActive') is not True:
+    inc('inactive_markets');continue
+   inc('active_market_entries')
    raw=market.get('outcomes')
-   if not isinstance(raw,dict):continue
+   if not isinstance(raw,dict):
+    inc('missing_outcome_data');continue
    entries={}
    for oid,side in spec['outcomes'].items():
     outcome=raw.get(oid)
-    if not isinstance(outcome,dict) or not isinstance(outcome.get('players'),dict):continue
+    if not isinstance(outcome,dict) or not isinstance(outcome.get('players'),dict):
+     inc('missing_side_data');continue
     item=outcome['players'].get('0')
-    if not isinstance(item,dict) or item.get('active') is not True or item.get('mainLine') is not True:continue
+    if not isinstance(item,dict) or item.get('active') is not True:
+     inc('inactive_or_missing_sides');continue
+    if item.get('mainLine') is not True:
+     inc('not_main_line_sides');continue
     stamp=parse_time(item.get('changedAt'))
-    if not stamp or stamp>now+timedelta(minutes=1) or now-stamp>max_age:continue
+    if not stamp or stamp>now+timedelta(minutes=1):
+     inc('invalid_time_sides');continue
+    if now-stamp>max_age:
+     inc('older_than_three_hours_sides');continue
     entries[side]=stamp
-   if set(entries)!={'over','under'}:continue
+   if set(entries)!={'over','under'}:
+    inc('incomplete_market_entries');continue
+   inc('accepted_market_entries')
    out.append({'game_id':str(fixture['id']),'source_event_id':board['fixtureId'],'bookmaker':slug,
     'kind':spec['kind'],'line':spec['line'],'period':'full_game_including_overtime',
     'captured_at':now.astimezone(timezone.utc).isoformat(),'oldest_change_at':min(entries.values()).isoformat(),

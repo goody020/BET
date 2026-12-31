@@ -39,7 +39,8 @@ def run_lines():
   day=now.date().isoformat();row=RatingsCache(cache_key=PREFIX+day,updated=day,teams_json=json.dumps({'status':'reserved','day':day,'requests':0,'lines':[]}));db.add(row)
   try:db.commit()
   except IntegrityError:db.rollback();return
-  result={'status':'checking','day':day,'requests':1,'matched':False,'lines':[]};write(db,row,result)
+  result={'status':'checking','day':day,'started_at':now.isoformat(),'stage':'fixtures','requests':1,'matched':False,'lines':[]};write(db,row,result)
+  print('OddsPapi line research stage: fixtures.')
   fixtures=get_json('fixtures',key,{'sportId':11,'from':day,'to':(now+timedelta(days=3)).date().isoformat()})
   if not isinstance(fixtures,list):raise ProbeError('invalid_fixtures')
   nba=[f for f in fixtures if isinstance(f,dict) and str(f.get('tournamentName') or '').strip().casefold()=='nba']
@@ -47,16 +48,21 @@ def run_lines():
   if match:
    matching_games=[g for g in games if find_match([g],nba,now)==match]
    if len(matching_games)!=1:raise ProbeError('ambiguous_game')
-   result.update({'matched':True,'requests':2});write(db,row,result)
+   result.update({'matched':True,'requests':2,'stage':'odds'});write(db,row,result)
+   print('OddsPapi line research stage: odds.')
    board=get_json('odds',key,{'fixtureId':match['fixtureId']})
    if not isinstance(board,dict) or board.get('fixtureId')!=match['fixtureId']:raise ProbeError('invalid_odds')
-   result['requests']=3;write(db,row,result)
+   result['requests']=3;result['stage']='catalogue';write(db,row,result)
+   print('OddsPapi line research stage: catalogue.')
    catalog=build_catalog(get_json('markets',key,{}))
    captured=now_utc()
-   lines=normalize(matching_games[0],board,catalog,captured)
+   trace={}
+   lines=normalize(matching_games[0],board,catalog,captured,diagnostics=trace)
+   result['filter_counts']=trace
+   print('OddsPapi line filter counts: '+json.dumps(trace,sort_keys=True,separators=(',',':')))
    # deterministic cap; no odds or predictions stored
    result['lines']=sorted(lines,key=lambda r:(r['bookmaker'],r['kind'],r['line']))[:200]
-  result['status']='ok';write(db,row,result)
+  result['status']='ok';result['stage']='complete';write(db,row,result)
   print('OddsPapi line research: %d calls, %d private line snapshots.'%(result['requests'],len(result['lines'])))
  except Exception as exc:
   if db is not None:
@@ -89,6 +95,8 @@ def summary(user:User=Depends(require_admin),db=Depends(get_db)):
   d=json.loads(row.teams_json);lines=d.get('lines') if isinstance(d,dict) else None
   if not isinstance(lines,list):return {'status':'unavailable'}
   kinds={k:sum(isinstance(x,dict) and x.get('kind')==k for x in lines) for k in ('game_total','home_total','away_total')}
-  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'diagnostics':diagnostics(db,now_utc())}
+  return {'status':d.get('status','unavailable'),'day':d.get('day'),'matched':d.get('matched',False),'requests':d.get('requests',0),'counts':kinds,'error':d.get('error'),'stage':d.get('stage'),'started_at':d.get('started_at'),
+          'filter_counts':{k:v for k,v in (d.get('filter_counts') or {}).items() if k in ('catalog_entries','fixture_rejected','book_data_missing','inactive_books','active_books','catalog_market_entries','inactive_markets','active_market_entries','missing_outcome_data','missing_side_data','inactive_or_missing_sides','not_main_line_sides','invalid_time_sides','older_than_three_hours_sides','incomplete_market_entries','accepted_market_entries') and isinstance(v,int) and not isinstance(v,bool) and v>=0},
+          'diagnostics':diagnostics(db,now_utc())}
  except (SQLAlchemyError,ValueError,TypeError,AttributeError):
   db.rollback();return {'status':'unavailable'}
